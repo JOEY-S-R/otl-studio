@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useGestures } from './gestures'
 import { Minus, Plus, Scan } from 'lucide-react'
 import { Artwork, Selection } from './Artwork'
 import {
@@ -27,6 +28,7 @@ type Props = {
   select: (id?: string) => void
   update: (l: Layer) => void
   add: (l: Layer) => void
+  travel: (redo: boolean) => void
   done: () => void
 }
 const origin = { x: 0, y: 0 }
@@ -38,6 +40,7 @@ export function Canvas({
   select,
   update,
   add,
+  travel,
   done,
 }: Props) {
   const ref = useRef<SVGSVGElement>(null)
@@ -45,6 +48,32 @@ export function Canvas({
   const [size, setSize] = useState({ w: 1, h: 1 })
   const [pan, setPan] = useState(origin)
   const [zoom, setZoom] = useState(1)
+  // Only release commits a layer. Multi-touch discards the single-pointer preview.
+  const [draft, setDraft] = useState<Layer>()
+  function cancel() {
+    const a = gesture.current
+    if (a && !a.layer) setPan(a.pan)
+    gesture.current = null
+    setDraft(undefined)
+  }
+  const gestures = useGestures(
+    { pan: gesture.current?.pan ?? pan, zoom },
+    (v) => {
+      setPan(v.pan)
+      setZoom(v.zoom)
+    },
+    travel,
+    cancel,
+  )
+  const display = draft
+    ? {
+        ...project,
+        layers: gesture.current?.draw
+          ? [...project.layers, draft]
+          : project.layers.map((l) => (l.id === draft.id ? draft : l)),
+      }
+    : project
+  const highlighted = draft ?? selected
   const fit = Math.max(
     0.001,
     Math.min((size.w - 68) / project.width, (size.h - 68) / project.height),
@@ -84,7 +113,9 @@ export function Canvas({
     return () => svg.removeEventListener('wheel', wheel)
   })
   function down(e: PointerEvent<SVGSVGElement>) {
-    if (gesture.current || e.button > 1) return
+    if (e.button > 1 || gestures.down(e) || gesture.current) return
+    if (document.activeElement instanceof HTMLInputElement)
+      document.activeElement.blur()
     const svg = e.currentTarget,
       r = svg.getBoundingClientRect()
     const start = { x: e.clientX, y: e.clientY }
@@ -94,8 +125,10 @@ export function Canvas({
     const action: Gesture = { id: e.pointerId, start, pan }
     if (tool === 'select' && e.button === 0) {
       const layer = handle ? selected : project.layers.find((l) => l.id === id)
-      select(layer?.id)
-      if (!layer || layer.locked) return
+      if (!layer || layer.locked) {
+        if (e.pointerType !== 'touch') select(undefined)
+        return
+      }
       Object.assign(action, { layer, handle })
     } else if (tool !== 'hand' && tool !== 'select' && e.button === 0) {
       const x = Math.round((start.x - r.left - left) / scale),
@@ -114,24 +147,38 @@ export function Canvas({
         tool === 'line' ? 'none' : '#FFB52E',
       )
       action.draw = true
-      add(action.layer)
+      setDraft(action.layer)
     }
     gesture.current = action
     svg.setPointerCapture(e.pointerId)
   }
   function move(e: PointerEvent<SVGSVGElement>, end = false) {
+    if (end ? gestures.end(e) : gestures.move(e)) return
     const a = gesture.current
-    if (!a || e.pointerId !== a.id) return
+    if (!a || e.pointerId !== a.id) {
+      if (end && e.pointerType === 'touch' && tool === 'select' && !a)
+        select(undefined)
+      return
+    }
+    function preview(layer: Layer) {
+      if (!end) setDraft(layer)
+      else if (a?.draw) add(layer)
+      else {
+        select(layer.id)
+        update(layer)
+      }
+    }
     const dx = e.clientX - a.start.x,
       dy = e.clientY - a.start.y
     const x = Math.round(dx / scale),
       y = Math.round(dy / scale)
     const l = a.layer
     if (!l) setPan({ x: a.pan.x + dx, y: a.pan.y + dy })
+    else if (!a.draw && end && Math.hypot(dx, dy) < 2) select(l.id)
     else if (a.draw) {
       const line = l.geometry.kind === 'line'
       const tap = end && Math.hypot(dx, dy) < 4
-      update({
+      preview({
         ...l,
         transform: {
           ...l.transform,
@@ -145,9 +192,9 @@ export function Canvas({
           rising: line && x * y < 0,
         },
       })
-    } else if (a.handle) update(resize(l, { x, y }, a.handle))
+    } else if (a.handle) preview(resize(l, { x, y }, a.handle))
     else
-      update({
+      preview({
         ...l,
         transform: {
           ...l.transform,
@@ -157,8 +204,12 @@ export function Canvas({
       })
     if (end) {
       gesture.current = null
+      setDraft(undefined)
       if (a.draw) done()
     }
+  }
+  function abort(e: PointerEvent<SVGSVGElement>) {
+    if (!gestures.end(e, true) && gesture.current?.id === e.pointerId) cancel()
   }
   return (
     <main>
@@ -168,12 +219,14 @@ export function Canvas({
         onPointerDown={down}
         onPointerMove={(e) => move(e)}
         onPointerUp={(e) => move(e, true)}
-        onPointerCancel={() => (gesture.current = null)}
+        onPointerCancel={abort}
+        onLostPointerCapture={abort}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <g transform={`translate(${left} ${top}) scale(${scale})`}>
-          <Artwork project={project} frame={frame} interactive />
-          {tool === 'select' && selected?.visible && !selected.locked && (
-            <Selection layer={selected} scale={scale} />
+          <Artwork project={display} frame={frame} interactive />
+          {tool === 'select' && highlighted?.visible && !highlighted.locked && (
+            <Selection layer={highlighted} scale={scale} />
           )}
         </g>
       </svg>

@@ -70,6 +70,7 @@ export function LayerList({ project, selected, select, update }: Props) {
                 {rename === l.id && (
                   <input
                     autoFocus
+                    maxLength={128}
                     defaultValue={l.name}
                     onFocus={(e) => e.target.select()}
                     onBlur={(e) => {
@@ -207,10 +208,12 @@ export function Inspector({ selected: l, update, project }: Props) {
         <Icon color={color(l)} />
         <input
           aria-label="Layer name"
-          value={l.name}
-          onChange={(e) => update({ ...l, name: e.target.value })}
-          onBlur={() => {
-            if (!l.name.trim()) update({ ...l, name: g.kind })
+          maxLength={128}
+          key={l.id + l.name}
+          defaultValue={l.name}
+          onBlur={(e) => {
+            e.target.value = e.target.value.trim() || l.name
+            update({ ...l, name: e.target.value })
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
@@ -318,6 +321,8 @@ export function Timeline({
 }: Props & { frame: number; seek: (n: number) => void }) {
   const { fps, frames } = project,
     duration = frames / fps
+  const seconds = Math.floor(frame / fps)
+  const ticks = Math.min(10, Math.ceil(duration))
   const pad = (n: number) => String(n).padStart(2, '0')
   function scrub(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect()
@@ -338,7 +343,8 @@ export function Timeline({
         </h2>
         <i />
         <b>
-          00:00:{pad(Math.floor(frame / fps))}:{pad(frame % fps)}
+          {pad(Math.floor(seconds / 3600))}:{pad(Math.floor(seconds / 60) % 60)}
+          :{pad(seconds % 60)}:{pad(frame % fps)}
         </b>
         <button title="First frame" onClick={() => seek(0)}>
           <ChevronFirst />
@@ -359,7 +365,7 @@ export function Timeline({
           <ChevronLast />
         </button>
         <div className="spacer" />
-        {duration}.00 s<i />
+        {duration.toFixed(2)} s<i />
         {fps} fps
       </div>
       <div className="tracks">
@@ -375,8 +381,8 @@ export function Timeline({
               if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e)
             }}
           >
-            {Array.from({ length: duration + 1 }, (_, i) => (
-              <span key={i}>{i}s</span>
+            {Array.from({ length: ticks + 1 }, (_, i) => (
+              <span key={i}>{round((i * duration) / ticks)}s</span>
             ))}
           </div>
         </div>

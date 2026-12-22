@@ -577,3 +577,120 @@ footer {
     min-width: 0;
   }
 }
+.project strong,
+.recent strong {
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.project strong {
+  max-width: calc(50vw - 338px);
+}
+.project svg:first-of-type:not(:last-child) {
+  color: #ffb52e;
+}
+.dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+.menu {
+  z-index: 6;
+  width: min(322px, 90vw);
+  max-height: calc(100dvh - 75px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.menu button {
+  height: 38px;
+  gap: 10px;
+}
+.menu kbd {
+  margin-left: auto;
+  color: var(--muted);
+}
+.menu h3,
+.saveStatus {
+  padding: 9px 10px;
+  font-size: 12px;
+  margin: 0;
+  color: var(--muted);
+}
+.saveStatus {
+  color: var(--accent);
+  border-bottom: 1px solid #40434b;
+}
+.menu h3 {
+  border-top: 1px solid #40434b;
+  margin-top: 6px;
+}
+.recent {
+  display: flex;
+  align-items: center;
+}
+.recent button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.recent button:not(:first-child) {
+  width: 38px;
+  justify-content: center;
+}
+.recent button:first-child svg {
+  color: var(--accent);
+}
+.toast {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 73px;
+  padding: 8px 14px;
+  color: #e3fff8;
+  background: #28423ff5;
+  border: 1px solid #49716b;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px #0003;
+  pointer-events: none;
+}
+.stage {
+  overscroll-behavior: contain;
+  -webkit-touch-callout: none;
+}
+@media (max-width: 1100px) {
+  header button span {
+    display: none;
+  }
+  header i {
+    margin: 0 3px;
+  }
+}
+@media (max-width: 1000px) {
+  .project {
+    font-size: 13px;
+  }
+}
+@media (max-width: 840px) {
+  header {
+    gap: 0;
+    padding: 0 5px;
+  }
+  .tools {
+    gap: 0;
+  }
+  .tools button:nth-child(2) {
+    margin-right: 0;
+  }
+  .tools button:nth-child(2):after,
+  header i {
+    display: none;
+  }
+  .brand {
+    font-size: 0;
+  }
+  .project strong {
+    max-width: calc(50vw - 200px);
+  }
+}
