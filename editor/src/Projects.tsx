@@ -4,6 +4,7 @@ import {
   Copy,
   FilePlus2,
   FolderOpen,
+  FileInput,
   Save,
   SaveAll,
   PenLine,
@@ -33,9 +34,16 @@ export function save(studio: Studio, as = false) {
   } else studio.persist()
   download(project)
 }
-export function Projects({ studio }: { studio: Studio }) {
+export function Projects({
+  studio,
+  importSVG,
+}: {
+  studio: Studio
+  importSVG: (file: File) => void
+}) {
   const { active, entries, status } = studio
   const [menu, toggle] = useState(false)
+  const svg = useRef<HTMLInputElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const failed = status.startsWith('Unsaved')
   function rename(e: Saved) {
@@ -62,6 +70,21 @@ export function Projects({ studio }: { studio: Studio }) {
   }
   return (
     <>
+      <input
+        hidden
+        ref={svg}
+        type="file"
+        accept=".svg,image/svg+xml"
+        aria-label="Import SVG file"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) {
+            toggle(false)
+            importSVG(f)
+          }
+        }}
+      />
       <input
         hidden
         ref={file}
@@ -101,6 +124,10 @@ export function Projects({ studio }: { studio: Studio }) {
             <button onClick={() => file.current?.click()}>
               <FolderOpen />
               Open .otl.json
+            </button>
+            <button onClick={() => svg.current?.click()}>
+              <FileInput />
+              Import SVG
             </button>
             <button
               onClick={() => {

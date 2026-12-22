@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { useGestures } from './gestures'
-import { Minus, Plus, Scan } from 'lucide-react'
+import { indexTree, moveWorld, replace, snap, vector, type Entry } from './tree'
+import { Magnet, Minus, Plus, Scan } from 'lucide-react'
 import { Artwork, Selection } from './Artwork'
 import {
   shape,
@@ -9,7 +10,7 @@ import {
   type Layer,
   type Point,
 } from './project'
-import { clamp, round, resize } from './geometry'
+import { clamp, resize } from './geometry'
 
 export type Tool = Kind | 'select' | 'hand'
 type Gesture = {
@@ -18,6 +19,8 @@ type Gesture = {
   pan: Point
   layer?: Layer
   handle?: string
+  targets?: Entry[]
+  toggle?: boolean
   draw?: boolean
 }
 type Props = {
@@ -25,8 +28,13 @@ type Props = {
   frame: number
   tool: Tool
   selected?: Layer
-  select: (id?: string) => void
-  update: (l: Layer) => void
+  select: (id?: string, toggle?: boolean) => void
+  index: Map<string, Entry>
+  entries: Entry[]
+  expanded: Set<string>
+  multi: boolean
+  ratio: boolean
+  updateMany: (layers: Layer[]) => void
   add: (l: Layer) => void
   travel: (redo: boolean) => void
   done: () => void
@@ -38,7 +46,12 @@ export function Canvas({
   tool,
   selected,
   select,
-  update,
+  updateMany,
+  index,
+  entries,
+  expanded,
+  multi,
+  ratio,
   add,
   travel,
   done,
@@ -49,12 +62,15 @@ export function Canvas({
   const [pan, setPan] = useState(origin)
   const [zoom, setZoom] = useState(1)
   // Only release commits a layer. Multi-touch discards the single-pointer preview.
-  const [draft, setDraft] = useState<Layer>()
+  const [draft, setDraft] = useState<Layer[]>()
+  const [magnet, setMagnet] = useState(false)
+  const [guides, setGuides] = useState<(number | undefined)[]>([])
   function cancel() {
     const a = gesture.current
     if (a && !a.layer) setPan(a.pan)
     gesture.current = null
     setDraft(undefined)
+    setGuides([])
   }
   const gestures = useGestures(
     { pan: gesture.current?.pan ?? pan, zoom },
@@ -69,11 +85,12 @@ export function Canvas({
     ? {
         ...project,
         layers: gesture.current?.draw
-          ? [...project.layers, draft]
-          : project.layers.map((l) => (l.id === draft.id ? draft : l)),
+          ? [...project.layers, ...draft]
+          : replace(project.layers, draft),
       }
     : project
-  const highlighted = draft ?? selected
+  const live = draft ? indexTree(display.layers) : index
+  const highlighted = draft ? draft.map((l) => live.get(l.id)!) : entries
   const fit = Math.max(
     0.001,
     Math.min((size.w - 68) / project.width, (size.h - 68) / project.height),
@@ -124,12 +141,29 @@ export function Canvas({
     const id = target.closest<SVGElement>('[data-id]')?.dataset.id
     const action: Gesture = { id: e.pointerId, start, pan }
     if (tool === 'select' && e.button === 0) {
-      const layer = handle ? selected : project.layers.find((l) => l.id === id)
-      if (!layer || layer.locked) {
+      const hit = id ? index.get(id) : undefined
+      const collapsed = hit?.ancestors.find((key) => !expanded.has(key))
+      const entry =
+        handle && selected
+          ? index.get(selected.id)
+          : collapsed
+            ? index.get(collapsed)
+            : hit
+      const layer = entry?.layer
+      if (!entry || !layer || entry.locked) {
         if (e.pointerType !== 'touch') select(undefined)
         return
       }
-      Object.assign(action, { layer, handle })
+      const targets =
+        !handle && entries.includes(entry) && entries.every((e) => !e.locked)
+          ? entries
+          : [entry]
+      Object.assign(action, {
+        layer,
+        handle,
+        targets,
+        toggle: multi || e.shiftKey || e.ctrlKey || e.metaKey,
+      })
     } else if (tool !== 'hand' && tool !== 'select' && e.button === 0) {
       const x = Math.round((start.x - r.left - left) / scale),
         y = Math.round((start.y - r.top - top) / scale)
@@ -147,7 +181,7 @@ export function Canvas({
         tool === 'line' ? 'none' : '#FFB52E',
       )
       action.draw = true
-      setDraft(action.layer)
+      setDraft([action.layer])
     }
     gesture.current = action
     svg.setPointerCapture(e.pointerId)
@@ -161,11 +195,11 @@ export function Canvas({
       return
     }
     function preview(layer: Layer) {
-      if (!end) setDraft(layer)
+      if (!end) setDraft([layer])
       else if (a?.draw) add(layer)
       else {
         select(layer.id)
-        update(layer)
+        updateMany([layer])
       }
     }
     const dx = e.clientX - a.start.x,
@@ -174,7 +208,7 @@ export function Canvas({
       y = Math.round(dy / scale)
     const l = a.layer
     if (!l) setPan({ x: a.pan.x + dx, y: a.pan.y + dy })
-    else if (!a.draw && end && Math.hypot(dx, dy) < 2) select(l.id)
+    else if (!a.draw && end && Math.hypot(dx, dy) < 2) select(l.id, a.toggle)
     else if (a.draw) {
       const line = l.geometry.kind === 'line'
       const tap = end && Math.hypot(dx, dy) < 4
@@ -192,19 +226,37 @@ export function Canvas({
           rising: line && x * y < 0,
         },
       })
-    } else if (a.handle) preview(resize(l, { x, y }, a.handle))
-    else
-      preview({
-        ...l,
-        transform: {
-          ...l.transform,
-          x: round(l.transform.x + x),
-          y: round(l.transform.y + y),
-        },
-      })
+    } else if (a.handle) {
+      const delta = vector(a.targets![0].space.inverse(), x, y)
+      preview(resize(l, delta, a.handle, ratio || e.shiftKey))
+    } else {
+      const targets = a.targets!
+      const result = magnet
+        ? snap(
+            targets,
+            [...index.values()],
+            project.width,
+            project.height,
+            x,
+            y,
+            6 / scale,
+          )
+        : { delta: [x, y], guides: [] }
+      const changed = targets.map((target) =>
+        moveWorld(target, result.delta[0], result.delta[1]),
+      )
+      if (end) {
+        if (targets.length === 1) select(l.id)
+        updateMany(changed)
+      } else {
+        setDraft(changed)
+        setGuides(result.guides)
+      }
+    }
     if (end) {
       gesture.current = null
       setDraft(undefined)
+      setGuides([])
       if (a.draw) done()
     }
   }
@@ -225,9 +277,27 @@ export function Canvas({
       >
         <g transform={`translate(${left} ${top}) scale(${scale})`}>
           <Artwork project={display} frame={frame} interactive />
-          {tool === 'select' && highlighted?.visible && !highlighted.locked && (
-            <Selection layer={highlighted} scale={scale} />
-          )}
+          {tool === 'select' &&
+            highlighted.map(
+              (entry) =>
+                entry?.visible &&
+                !entry.locked && (
+                  <Selection
+                    key={entry.layer.id}
+                    entry={entry}
+                    scale={scale}
+                    single={highlighted.length === 1}
+                  />
+                ),
+            )}
+          <g stroke="#ED4984" pointerEvents="none" strokeWidth={1.5 / scale}>
+            {guides[0] !== undefined && (
+              <line x1={guides[0]} x2={guides[0]} y2={project.height} />
+            )}
+            {guides[1] !== undefined && (
+              <line y1={guides[1]} y2={guides[1]} x2={project.width} />
+            )}
+          </g>
         </g>
       </svg>
       <div className="viewbar">
@@ -236,6 +306,14 @@ export function Canvas({
         </span>
         <i /> {project.fps} fps
         <div className="spacer" />
+        <button
+          title="Snapping"
+          aria-pressed={magnet}
+          onClick={() => setMagnet(!magnet)}
+        >
+          <Magnet />
+        </button>
+        <i />
         <button title="Zoom out" onClick={() => magnify(0.8)}>
           <Minus />
         </button>

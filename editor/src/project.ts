@@ -1,16 +1,40 @@
 export type Kind = 'rectangle' | 'ellipse' | 'line'
+export type Box = [number, number, number, number]
 export type Point = { x: number; y: number }
 export type Layer = {
   id: string
   name: string
   visible: boolean
   locked: boolean
-  geometry: { kind: Kind; width: number; height: number; rising: boolean }
-  transform: Point & { rotation: number }
-  style: { fill: string; stroke: string; strokeWidth: number; opacity: number }
+  geometry: {
+    kind: Kind | 'path' | 'group'
+    width: number
+    height: number
+    rising: boolean
+    box?: Box
+    d?: string
+    rx?: number
+    ry?: number
+  }
+  children?: Layer[]
+  transform: Point & { rotation: number; matrix?: Box; anchor?: Point }
+  style: {
+    fill: string
+    stroke: string
+    strokeWidth: number
+    opacity: number
+    fillRule?: 'evenodd' | 'nonzero'
+    strokeLinecap?: 'round' | 'butt' | 'square'
+    strokeLinejoin?: 'round' | 'miter' | 'bevel'
+    strokeMiterlimit?: number
+    fillOpacity?: number
+    strokeOpacity?: number
+    strokeDasharray?: string
+    strokeDashoffset?: number
+  }
 }
 export type Project = {
-  version: 1
+  version: 1 | 2
   name: string
   width: number
   height: number

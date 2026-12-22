@@ -3,11 +3,19 @@ import {
   Circle,
   Square,
   Slash,
-  Eye,
-  EyeOff,
+  Folder,
+  PenTool,
+  Link,
+  Unlink,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignHorizontalDistributeCenter,
+  AlignVerticalDistributeCenter,
   LockKeyhole,
-  LockKeyholeOpen,
-  Layers,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
@@ -20,89 +28,29 @@ import {
 import type { Project, Layer } from './project'
 import { clamp, round } from './geometry'
 
-export const icons = { ellipse: Circle, rectangle: Square, line: Slash }
+import { reanchor } from './tree'
+import { pathBounds } from './svg'
+export const icons = {
+  group: Folder,
+  path: PenTool,
+  ellipse: Circle,
+  rectangle: Square,
+  line: Slash,
+}
 type Props = {
   project: Project
+  expanded?: Set<string>
+  ids?: string[]
   selected?: Layer
   select: (id: string) => void
   update: (l: Layer) => void
 }
-function color(l: Layer) {
+export function color(l: Layer) {
   return l.geometry.kind !== 'line' &&
     l.style.fill !== 'none' &&
     l.style.fill !== '#222222'
     ? l.style.fill
     : '#98A6BE'
-}
-export function LayerList({ project, selected, select, update }: Props) {
-  const [rename, setRename] = useState('')
-  return (
-    <aside>
-      <h2>
-        <Layers />
-        Layers<span className="badge">{project.layers.length}</span>
-      </h2>
-      <div className="list">
-        {project.layers
-          .slice()
-          .reverse()
-          .map((l) => {
-            const Icon = icons[l.geometry.kind],
-              Visibility = l.visible ? Eye : EyeOff,
-              Lock = l.locked ? LockKeyhole : LockKeyholeOpen
-            return (
-              <div
-                key={l.id}
-                className={
-                  'row ' +
-                  (l === selected ? 'chosen ' : '') +
-                  (!l.visible ? 'hidden' : '')
-                }
-              >
-                <button
-                  className="name"
-                  onClick={() => select(l.id)}
-                  onDoubleClick={() => setRename(l.id)}
-                >
-                  <Icon color={color(l)} />
-                  {rename !== l.id && <span>{l.name}</span>}
-                </button>
-                {rename === l.id && (
-                  <input
-                    autoFocus
-                    maxLength={128}
-                    defaultValue={l.name}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={(e) => {
-                      update({ ...l, name: e.target.value.trim() || l.name })
-                      setRename('')
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.currentTarget.blur()
-                      if (e.key === 'Escape') setRename('')
-                    }}
-                  />
-                )}
-                <button
-                  title={(l.visible ? 'Hide ' : 'Show ') + l.name}
-                  onClick={() => update({ ...l, visible: !l.visible })}
-                >
-                  <Visibility />
-                </button>
-                <button
-                  title={(l.locked ? 'Unlock ' : 'Lock ') + l.name}
-                  className={l.locked ? '' : 'dim'}
-                  onClick={() => update({ ...l, locked: !l.locked })}
-                >
-                  <Lock />
-                </button>
-              </div>
-            )
-          })}
-        {!project.layers.length && <p>Draw a shape to add a layer.</p>}
-      </div>
-    </aside>
-  )
 }
 function NumberBox({
   label,
@@ -137,7 +85,7 @@ function NumberBox({
                 ? 'Rotation'
                 : label
         }
-        value={draft ?? value}
+        value={draft ?? round(value)}
         onFocus={(e) => e.target.select()}
         onChange={(e) => {
           set(e.target.value)
@@ -153,7 +101,73 @@ function NumberBox({
     </label>
   )
 }
-export function Inspector({ selected: l, update, project }: Props) {
+export function Inspector({
+  selected: l,
+  update,
+  project,
+  ratio,
+  toggleRatio,
+  count,
+  arrange,
+  locked,
+}: Props & {
+  ratio: boolean
+  toggleRatio: () => void
+  count: number
+  arrange: (axis: 0 | 1, mode: number) => void
+  locked: boolean
+}) {
+  const Chain = ratio ? Link : Unlink
+  if (count > 1)
+    return (
+      <aside>
+        <h2>Properties</h2>
+        <section>{count} layers selected</section>
+        <fieldset disabled={locked}>
+          <section>
+            <h3>Align selection</h3>
+            {[
+              [
+                AlignStartVertical,
+                AlignCenterVertical,
+                AlignEndVertical,
+                AlignHorizontalDistributeCenter,
+              ],
+              [
+                AlignStartHorizontal,
+                AlignCenterHorizontal,
+                AlignEndHorizontal,
+                AlignVerticalDistributeCenter,
+              ],
+            ].map((row, axis) => (
+              <div className="alignRow" key={axis}>
+                {row.map((Icon, i) => (
+                  <button
+                    key={i}
+                    title={
+                      [
+                        'Align left',
+                        'Align horizontal centres',
+                        'Align right',
+                        'Distribute horizontally',
+                        'Align top',
+                        'Align vertical centres',
+                        'Align bottom',
+                        'Distribute vertically',
+                      ][axis * 4 + i]
+                    }
+                    disabled={i === 3 && count < 3}
+                    onClick={() => arrange(axis as 0 | 1, [0, 0.5, 1, 2][i])}
+                  >
+                    <Icon />
+                  </button>
+                ))}
+              </div>
+            ))}
+          </section>
+        </fieldset>
+      </aside>
+    )
   if (!l)
     return (
       <aside>
@@ -221,7 +235,7 @@ export function Inspector({ selected: l, update, project }: Props) {
         />
         {l.locked ? <LockKeyhole /> : <PenLine />}
       </section>
-      <fieldset disabled={l.locked} key={l.id}>
+      <fieldset disabled={locked} key={l.id}>
         <section>
           <h3>
             <Move />
@@ -238,15 +252,36 @@ export function Inspector({ selected: l, update, project }: Props) {
               />
             ))}
           </div>
-          <small>Dimensions</small>
+          <small>
+            Dimensions
+            <button
+              title="Proportional resize"
+              aria-pressed={ratio}
+              onClick={toggleRatio}
+            >
+              <Chain />
+            </button>
+          </small>
           <div className="pair">
             {(['width', 'height'] as const).map((k) => (
               <NumberBox
                 key={k}
                 label={k === 'width' ? 'W' : 'H'}
                 value={g[k]}
-                min={g.kind === 'line' ? 0 : 1}
-                change={(v) => update({ ...l, geometry: { ...g, [k]: v } })}
+                min={g.kind === 'line' ? 0 : 0.01}
+                change={(v) => {
+                  const other = k === 'width' ? 'height' : 'width'
+                  update({
+                    ...l,
+                    geometry: {
+                      ...g,
+                      [k]: v,
+                      ...(ratio && g[k] && v
+                        ? { [other]: (g[other] * v) / g[k] }
+                        : {}),
+                    },
+                  })
+                }}
               />
             ))}
           </div>
@@ -274,45 +309,100 @@ export function Inspector({ selected: l, update, project }: Props) {
               />
             </div>
           </div>
-        </section>
-        <section>
-          <h3>
-            <Paintbrush />
-            Appearance
-          </h3>
-          {g.kind !== 'line' && (
-            <>
-              <small>
-                Fill{' '}
-                <input
-                  aria-label="Enable fill"
-                  type="checkbox"
-                  checked={s.fill !== 'none'}
-                  onChange={(e) =>
-                    style({ fill: e.target.checked ? '#FFB52E' : 'none' })
-                  }
-                />
-              </small>
-              {s.fill !== 'none' && paint('fill')}
-            </>
-          )}
-          <small>Stroke</small>
-          <div className="stroke">
-            {paint('stroke')}
-            <NumberBox
-              label=""
-              unit="px"
-              min={0}
-              value={s.strokeWidth}
-              change={(strokeWidth) => style({ strokeWidth })}
-            />
+          <small>Anchor (%)</small>
+          <div className="pair">
+            {(['x', 'y'] as const).map((k) => (
+              <NumberBox
+                key={k}
+                label={'A' + k}
+                value={round((t.anchor?.[k] ?? 0.5) * 100)}
+                change={(v) =>
+                  update(
+                    reanchor(l, { x: 0.5, y: 0.5, ...t.anchor, [k]: v / 100 }),
+                  )
+                }
+              />
+            ))}
           </div>
         </section>
+        {!l.children && (
+          <section>
+            <h3>
+              <Paintbrush />
+              Appearance
+            </h3>
+            {g.kind !== 'line' && (
+              <>
+                <small>
+                  Fill{' '}
+                  <input
+                    aria-label="Enable fill"
+                    type="checkbox"
+                    checked={s.fill !== 'none'}
+                    onChange={(e) =>
+                      style({ fill: e.target.checked ? '#FFB52E' : 'none' })
+                    }
+                  />
+                </small>
+                {s.fill !== 'none' && paint('fill')}
+              </>
+            )}
+            <small>Stroke</small>
+            <div className="stroke">
+              {paint('stroke')}
+              <NumberBox
+                label=""
+                unit="px"
+                min={0}
+                value={s.strokeWidth}
+                change={(strokeWidth) => style({ strokeWidth })}
+              />
+            </div>
+          </section>
+        )}
+        {g.kind === 'path' && (
+          <section>
+            <h3>Path data</h3>
+            <textarea
+              key={g.d}
+              aria-label="Path data"
+              defaultValue={g.d}
+              spellCheck={false}
+              onBlur={(e) => {
+                const d = e.target.value.trim()
+                if (d === g.d) return
+                try {
+                  update({ ...l, geometry: { ...g, d, box: pathBounds(d) } })
+                } catch {
+                  e.target.value = g.d!
+                  alert('Invalid SVG path. No changes applied.')
+                }
+              }}
+            />
+          </section>
+        )}
       </fieldset>
     </aside>
   )
 }
+function tracks(
+  layers: Layer[],
+  expanded: Set<string>,
+  depth = 0,
+): { layer: Layer; depth: number }[] {
+  return layers
+    .slice()
+    .reverse()
+    .flatMap((layer) => [
+      { layer, depth },
+      ...(layer.children && expanded.has(layer.id)
+        ? tracks(layer.children, expanded, depth + 1)
+        : []),
+    ])
+}
 export function Timeline({
+  expanded = new Set(),
+  ids = [],
   project,
   selected,
   select,
@@ -387,29 +477,26 @@ export function Timeline({
           </div>
         </div>
         <div className="lanes">
-          {project.layers
-            .slice()
-            .reverse()
-            .map((l) => {
-              const Icon = icons[l.geometry.kind]
-              return (
-                <button
-                  key={l.id}
-                  className={
-                    'lane ' +
-                    (l === selected ? 'chosen ' : '') +
-                    (!l.visible ? 'hidden' : '')
-                  }
-                  onClick={() => select(l.id)}
-                >
-                  <span>
-                    <Icon color={color(l)} />
-                    <span>{l.name}</span>
-                  </span>
-                  <div style={{ color: color(l) }} />
-                </button>
-              )
-            })}
+          {tracks(project.layers, expanded).map(({ layer: l, depth }) => {
+            const Icon = icons[l.geometry.kind]
+            return (
+              <button
+                key={l.id}
+                className={
+                  'lane ' +
+                  (ids.includes(l.id) ? 'chosen ' : '') +
+                  (!l.visible ? 'hidden' : '')
+                }
+                onClick={() => select(l.id)}
+              >
+                <span style={{ paddingLeft: 16 + Math.min(depth, 5) * 10 }}>
+                  <Icon color={color(l)} />
+                  <span>{l.name}</span>
+                </span>
+                <div style={{ color: color(l) }} />
+              </button>
+            )
+          })}
         </div>
         <div className="needle">
           <div style={{ left: (frame / frames) * 100 + '%' }} />
